@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GC Estimator: job estimates to client proposals</title>
+<style>
+:root{
+  --ink:#1b1d21; --muted:#5e6470; --line:#e3e4e8; --bg:#f5f4f1; --card:#fff;
+  --accent:#c2581b; --accent-soft:#fbeee6; --good:#1f7a4d; --bad:#b23a2e;
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 20px}
+header h1{font-size:16px;margin:0 12px 0 0;letter-spacing:.2px}
+header h1 span{color:#f3a46f}
+.tabs{display:flex;gap:4px}
+.tab{background:transparent;color:#cfd2d8;border:1px solid #3a3e46;border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
+.tab.on{background:#fff;color:var(--ink);border-color:#fff}
+.spacer{flex:1}
+.hbtn{background:#2c3038;color:#fff;border:1px solid #3a3e46;border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit}
+.hbtn:hover{background:#383d47}
+.hbtn.primary{background:var(--accent);border-color:var(--accent)}
+select.hbtn{appearance:auto;width:auto}
+main{max-width:1280px;margin:0 auto;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px}
+@media (max-width:960px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:0 0 12px}
+.card h2 small{text-transform:none;letter-spacing:0;font-weight:400}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 14px}
+label{display:block;font-size:12px;color:var(--muted)}
+input,select,textarea{font:inherit;color:inherit;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+textarea{min-height:110px;resize:vertical}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);font-weight:600}
+td{padding:4px;border-bottom:1px solid #f0f0f2;vertical-align:middle}
+td input,td select{padding:5px 6px}
+.num{text-align:right}
+td.total{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right;padding-right:8px}
+.del{border:none;background:none;color:#9aa0aa;cursor:pointer;font-size:16px;padding:2px 6px}
+.del:hover{color:var(--bad)}
+.add{margin-top:10px;background:var(--accent-soft);color:var(--accent);border:1px dashed var(--accent);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
+.w-div{width:16%}.w-desc{width:34%}.w-qty{width:9%}.w-unit{width:8%}.w-cost{width:12%}.w-type{width:11%}.w-tot{width:10%}
+.table-wrap{overflow-x:auto}
+.table-wrap table{min-width:760px}
+.mode{display:flex;gap:16px;align-items:center;margin-top:10px;font-size:13px}
+.mode label{display:flex;gap:6px;align-items:center;color:var(--ink);font-size:13px}
+.mode input{width:auto}
+.hint{font-size:12px;color:var(--muted);margin-top:8px}
+aside .card{position:sticky;top:72px}
+.row{display:flex;justify-content:space-between;padding:4px 0;font-variant-numeric:tabular-nums}
+.row.sub{color:var(--muted);font-size:13px;padding-left:10px}
+.row.strong{font-weight:600;border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.price{font-size:28px;font-weight:700;letter-spacing:-.5px;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.pill.good{background:#e3f3ea;color:var(--good)}.pill.bad{background:#f8e5e3;color:var(--bad)}
+.err{color:var(--bad);font-size:13px;margin-top:6px}
+.bars{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:10px 0 4px;background:#eee}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+
+/* Proposal */
+#proposalView{display:none;max-width:860px;margin:0 auto;padding:20px}
+.paper{background:#fff;border:1px solid var(--line);border-radius:10px;padding:48px 56px}
+.p-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid var(--ink);padding-bottom:14px;margin-bottom:22px}
+.p-head h2{margin:0;font-size:24px}
+.p-head .meta{text-align:right;font-size:13px;color:var(--muted)}
+.p-sec{margin:22px 0}
+.p-sec h3{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 8px}
+.p-sec ul{margin:4px 0 10px 18px;padding:0}
+.p-sec li{margin:2px 0}
+.p-div{font-weight:600;margin-top:10px}
+.p-price{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.p-notes{white-space:pre-wrap}
+.sig{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:46px}
+.sig div{border-top:1px solid var(--ink);padding-top:6px;font-size:12px;color:var(--muted)}
+.empty{color:var(--muted);font-style:italic}
+
+@media print{
+  @page{margin:0.6in}
+  body{background:#fff}
+  header,#estimateView,.no-print{display:none!important}
+  #proposalView{display:block!important;padding:0;max-width:none}
+  .paper{border:none;padding:0}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>GC <span>Estimator</span></h1>
+  <div class="tabs" role="tablist">
+    <button class="tab on" data-view="estimate" role="tab">Estimate (internal)</button>
+    <button class="tab" data-view="proposal" role="tab">Client proposal</button>
+  </div>
+  <div class="spacer"></div>
+  <select class="hbtn" id="preset" title="Start a new estimate from a template">
+    <option value="">New from template…</option>
+    <option value="kitchen">Kitchen remodel</option>
+    <option value="bath">Bathroom remodel</option>
+    <option value="blank">Blank estimate</option>
+  </select>
+  <button class="hbtn" id="exportBtn" title="Download this estimate as a file">Save file</button>
+  <button class="hbtn" id="importBtn" title="Open a saved estimate file">Open file</button>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+  <button class="hbtn primary" id="printBtn">Print / PDF proposal</button>
+</header>
+
+<main id="estimateView">
+  <section>
+    <div class="card">
+      <h2>Project</h2>
+      <div class="grid">
+        <div><label>Your company</label><input data-p="company" placeholder="Company name"></div>
+        <div><label>Client</label><input data-p="client" placeholder="Client name"></div>
+        <div><label>Job address</label><input data-p="address" placeholder="Street, town, state"></div>
+        <div><label>Project</label><input data-p="projectName"></div>
+        <div><label>Estimate #</label><input data-p="estimateNo" placeholder="e.g. 2026-014"></div>
+        <div><label>Date</label><input type="date" data-p="date"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>1 · Direct costs <small>— what the work itself costs you</small></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th class="w-div">Division</th><th class="w-desc">Description</th><th class="w-qty num">Qty</th>
+            <th class="w-unit">Unit</th><th class="w-cost num">Unit cost</th><th class="w-type">Type</th><th class="w-tot num">Line total</th><th></th>
+          </tr></thead>
+          <tbody id="items"></tbody>
+        </table>
+      </div>
+      <button class="add" id="addItem">+ Add line item</button>
+      <p class="hint">Template numbers are placeholders. Replace them with your own sub quotes and material pricing.</p>
+    </div>
+
+    <div class="card">
+      <h2>2 · General conditions <small>— job-specific costs that aren't one trade</small></h2>
+      <table>
+        <thead><tr><th style="width:70%">Item</th><th class="num">Amount</th><th></th></tr></thead>
+        <tbody id="gc"></tbody>
+      </table>
+      <button class="add" id="addGc">+ Add general condition</button>
+    </div>
+
+    <div class="card">
+      <h2>3 · Overhead &amp; 4 · Profit</h2>
+      <div class="grid">
+        <div><label>Sales tax on materials (%)</label><input type="number" step="0.001" data-r="materialTax"></div>
+        <div><label>Contingency (%)</label><input type="number" step="0.5" data-r="contingency"></div>
+        <div><label>Overhead (%)</label><input type="number" step="0.5" data-r="overhead"></div>
+        <div><label>Profit (%)</label><input type="number" step="0.5" data-r="profit"></div>
+        <div><label>Target gross margin (%)</label><input type="number" step="0.5" data-r="targetMargin"></div>
+      </div>
+      <div class="mode">
+        <span>Apply overhead &amp; profit as:</span>
+        <label><input type="radio" name="mode" value="margin"> % of selling price (margin)</label>
+        <label><input type="radio" name="mode" value="markup"> % added on cost (markup)</label>
+      </div>
+      <p class="hint" id="modeHint"></p>
+    </div>
+
+    <div class="card">
+      <h2>Payment schedule</h2>
+      <table>
+        <thead><tr><th style="width:55%">Milestone</th><th class="num">%</th><th class="num">Amount</th><th></th></tr></thead>
+        <tbody id="schedule"></tbody>
+      </table>
+      <button class="add" id="addMilestone">+ Add milestone</button>
+      <div class="err" id="scheduleErr"></div>
+    </div>
+
+    <div class="card">
+      <h2>Notes, allowances &amp; exclusions <small>— prints on the proposal</small></h2>
+      <textarea data-p="notes"></textarea>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card" id="summary"></div>
+  </aside>
+</main>
+
+<div id="proposalView"><div class="paper" id="proposal"></div></div>
+
+<script>
+(() => {
+  const STORE = 'gc-estimator-v1';
+  const TYPES = ['Labor', 'Material', 'Sub', 'Equipment'];
+  const TYPE_COLORS = { Labor:'#c2581b', Material:'#2f6db0', Sub:'#7a5bb5', Equipment:'#5e6470' };
+  const UNITS = ['LS','EA','SF','LF','SY','CY','HR','DAY'];
+
+  const DEFAULT_NOTES =
+`Allowances: cabinet, fixture and finish allowances are listed in the scope. Selections above an allowance are billed as a change order.
+
+Excludes: structural engineering and structural changes, hazardous material testing or abatement, conditions concealed behind walls, floors or ceilings not visible at walkthrough, and any work not listed above.
+
+Any change to this scope is done by written change order before the work is performed.
+
+This proposal is valid for 30 days.`;
+
+  const DEFAULT_SCHEDULE = [
+    ['Deposit at contract signing', 30],
+    ['Rough-in inspections passed', 30],
+    ['Cabinets / tile installed', 30],
+    ['Final completion & walkthrough', 10],
+  ];
+
+  // [division, description, qty, unit, unit cost, type]
+  const PRESETS = {
+    kitchen: {
+      name: 'Kitchen remodel',
+      items: [
+        ['Demolition','Demo existing kitchen, haul-off',1,'LS',2500,'Labor'],
+        ['Carpentry','Framing / blocking adjustments',1,'LS',1200,'Labor'],
+        ['Electrical','Electrical rough & trim',1,'LS',4500,'Sub'],
+        ['Plumbing','Plumbing rough & trim',1,'LS',3800,'Sub'],
+        ['Drywall','Patch, tape, finish',1,'LS',1800,'Labor'],
+        ['Cabinets','Cabinet allowance (client selection)',1,'LS',14000,'Material'],
+        ['Cabinets','Cabinet install',30,'LF',85,'Labor'],
+        ['Countertops','Quartz, fabricated & installed',55,'SF',95,'Sub'],
+        ['Tile','Backsplash tile',30,'SF',12,'Material'],
+        ['Tile','Backsplash install',30,'SF',22,'Labor'],
+        ['Flooring','LVP flooring',180,'SF',4.5,'Material'],
+        ['Flooring','LVP install',180,'SF',3.5,'Labor'],
+        ['Finishes','Paint walls & ceiling',1,'LS',1500,'Labor'],
+      ],
+      gc: [['Permits & fees',900],['Dumpster (2 pulls)',1300],['Floor & dust protection',400],['Supervision / project management',2500],['Final clean',350]],
+    },
+    bath: {
+      name: 'Bathroom remodel',
+      items: [
+        ['Demolition','Demo existing bath, haul-off',1,'LS',1500,'Labor'],
+        ['Plumbing','Plumbing rough & trim',1,'LS',3500,'Sub'],
+        ['Electrical','Electrical, fan & lighting',1,'LS',1500,'Sub'],
+        ['Tile','Waterproofing membrane',90,'SF',6,'Material'],
+        ['Tile','Wall tile',90,'SF',10,'Material'],
+        ['Tile','Wall tile install',90,'SF',20,'Labor'],
+        ['Tile','Floor tile',45,'SF',10,'Material'],
+        ['Tile','Floor tile install',45,'SF',20,'Labor'],
+        ['Fixtures','Vanity allowance',1,'EA',1200,'Material'],
+        ['Fixtures','Fixture allowance (toilet, valve, trim)',1,'LS',1500,'Material'],
+        ['Glass','Frameless shower door',1,'EA',1400,'Sub'],
+        ['Finishes','Drywall repair & paint',1,'LS',1200,'Labor'],
+      ],
+      gc: [['Permits & fees',600],['Dumpster',650],['Protection',250],['Supervision / project management',1500],['Final clean',250]],
+    },
+    blank: { name: 'New project', items: [], gc: [] },
+  };
+
+  // ---------- helpers ----------
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  const money = n => n.toLocaleString('en-US', { style:'currency', currency:'USD' });
+  const money0 = n => n.toLocaleString('en-US', { style:'currency', currency:'USD', maximumFractionDigits:0 });
+  const pct = n => (n * 100).toFixed(1) + '%';
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  function makeState(key, keepCompany = '') {
+    const p = PRESETS[key];
+    return {
+      project: { company: keepCompany, client:'', address:'', projectName:p.name, estimateNo:'', date:today(), notes:DEFAULT_NOTES },
+      items: p.items.map(([div, desc, qty, unit, unitCost, type]) => ({ id:uid(), div, desc, qty, unit, unitCost, type })),
+      gc: p.gc.map(([desc, amount]) => ({ id:uid(), desc, amount })),
+      rates: { materialTax:6.625, contingency:5, overhead:10, profit:10, targetMargin:25, mode:'margin' },
+      schedule: DEFAULT_SCHEDULE.map(([label, p]) => ({ id:uid(), label, pct:p })),
+    };
+  }
+
+  function isValid(s) {
+    return s && typeof s === 'object' && s.project && Array.isArray(s.items) && Array.isArray(s.gc) && s.rates && Array.isArray(s.schedule);
+  }
+
+  let state;
+  try { const saved = JSON.parse(localStorage.getItem(STORE)); state = isValid(saved) ? saved : makeState('kitchen'); }
+  catch { state = makeState('kitchen'); }
+
+  let saveTimer;
+  const flush = () => { clearTimeout(saveTimer); try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
+  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 250); }
+  window.addEventListener('pagehide', flush);
+
+  // ---------- the math ----------
+  // Four-part build-up: direct costs -> general conditions -> overhead -> profit
+  function calc(s) {
+    const r = s.rates;
+    const byType = { Labor:0, Material:0, Sub:0, Equipment:0 };
+    let direct = 0;
+    for (const it of s.items) {
+      const t = num(it.qty) * num(it.unitCost);
+      direct += t;
+      byType[it.type] = (byType[it.type] || 0) + t;
+    }
+    const tax = byType.Material * num(r.materialTax) / 100;
+    const gc = s.gc.reduce((a, g) => a + num(g.amount), 0);
+    const beforeCont = direct + tax + gc;
+    const contingency = beforeCont * num(r.contingency) / 100;
+    const cost = beforeCont + contingency;
+
+    const oh = num(r.overhead) / 100, pf = num(r.profit) / 100;
+    let overhead = 0, profit = 0, price = cost, error = '';
+    if (r.mode === 'margin') {
+      const d = 1 - oh - pf;
+      if (d <= 0.05) error = 'Overhead + profit must total less than 95% of the selling price.';
+      else { price = cost / d; overhead = price * oh; profit = price * pf; }
+    } else {
+      overhead = cost * oh;
+      profit = (cost + overhead) * pf;
+      price = cost + overhead + profit;
+    }
+    const gross = price - cost;
+    return {
+      byType, direct, tax, gc, contingency, cost, overhead, profit, price, gross, error,
+      margin: price > 0 ? gross / price : 0,
+      markup: cost > 0 ? gross / cost : 0,
+    };
+  }
+
+  // ---------- rendering ----------
+  function typeOptions(sel) { return TYPES.map(t => `<option${t === sel ? ' selected' : ''}>${t}</option>`).join(''); }
+
+  function renderItems() {
+    const tb = $('#items');
+    if (!state.items.length) { tb.innerHTML = `<tr><td colspan="8" class="empty">No line items yet.</td></tr>`; return; }
+    tb.innerHTML = state.items.map(it => `
+      <tr data-id="${it.id}">
+        <td><input data-k="div" value="${esc(it.div)}" placeholder="Division"></td>
+        <td><input data-k="desc" value="${esc(it.desc)}" placeholder="Description"></td>
+        <td><input class="num" type="number" step="any" data-k="qty" value="${esc(it.qty)}"></td>
+        <td><input data-k="unit" list="units" value="${esc(it.unit)}"></td>
+        <td><input class="num" type="number" step="any" data-k="unitCost" value="${esc(it.unitCost)}"></td>
+        <td><select data-k="type">${typeOptions(it.type)}</select></td>
+        <td class="total">${money(num(it.qty) * num(it.unitCost))}</td>
+        <td><button class="del" title="Remove">×</button></td>
+      </tr>`).join('');
+  }
+
+  function renderGc() {
+    const tb = $('#gc');
+    if (!state.gc.length) { tb.innerHTML = `<tr><td colspan="3" class="empty">None yet.</td></tr>`; return; }
+    tb.innerHTML = state.gc.map(g => `
+      <tr data-id="${g.id}">
+        <td><input data-k="desc" value="${esc(g.desc)}"></td>
+        <td><input class="num" type="number" step="any" data-k="amount" value="${esc(g.amount)}"></td>
+        <td><button class="del" title="Remove">×</button></td>
+      </tr>`).join('');
+  }
+
+  function renderSchedule() {
+    $('#schedule').innerHTML = state.schedule.map(m => `
+      <tr data-id="${m.id}">
+        <td><input data-k="label" value="${esc(m.label)}"></td>
+        <td><input class="num" type="number" step="any" data-k="pct" value="${esc(m.pct)}"></td>
+        <td class="total" data-amt></td>
+        <td><button class="del" title="Remove">×</button></td>
+      </tr>`).join('');
+  }
+
+  function fillForm() {
+    $$('[data-p]').forEach(el => { el.value = state.project[el.dataset.p] ?? ''; });
+    $$('[data-r]').forEach(el => { el.value = state.rates[el.dataset.r] ?? ''; });
+    $$('input[name=mode]').forEach(el => { el.checked = el.value === state.rates.mode; });
+  }
+
+  function renderSummary(c) {
+    const r = state.rates;
+    const target = num(r.targetMargin) / 100;
+    const ok = c.margin >= target;
+    const segs = TYPES.map(t => ({ t, v: c.byType[t] || 0 })).filter(x => x.v > 0);
+    const totalDirect = c.direct || 1;
+    $('#summary').innerHTML = `
+      <h2>Price build-up</h2>
+      <div class="row"><span>Direct costs</span><span>${money(c.direct)}</span></div>
+      ${segs.map(x => `<div class="row sub"><span>${x.t}</span><span>${money(x.v)}</span></div>`).join('')}
+      <div class="row"><span>Sales tax on materials</span><span>${money(c.tax)}</span></div>
+      <div class="row"><span>General conditions</span><span>${money(c.gc)}</span></div>
+      <div class="row"><span>Contingency</span><span>${money(c.contingency)}</span></div>
+      <div class="row strong"><span>Total job cost</span><span>${money(c.cost)}</span></div>
+      <div class="row"><span>Overhead</span><span>${money(c.overhead)}</span></div>
+      <div class="row"><span>Profit</span><span>${money(c.profit)}</span></div>
+      <div class="price">${money0(Math.round(c.price))}</div>
+      <div style="color:var(--muted);font-size:12px">Contract price to client</div>
+      ${c.error ? `<div class="err">${c.error}</div>` : ''}
+      <div class="row strong"><span>Gross margin</span><span><span class="pill ${ok ? 'good' : 'bad'}">${pct(c.margin)}</span></span></div>
+      <div class="row sub"><span>Target</span><span>${pct(target)}</span></div>
+      <div class="row sub"><span>Effective markup on cost</span><span>${pct(c.markup)}</span></div>
+      <div class="row sub"><span>Gross profit $</span><span>${money(c.gross)}</span></div>
+      ${segs.length ? `
+        <div class="bars">${segs.map(x => `<div style="width:${(x.v / totalDirect) * 100}%;background:${TYPE_COLORS[x.t]}" title="${x.t}"></div>`).join('')}</div>
+        <div class="legend">${segs.map(x => `<span><i style="background:${TYPE_COLORS[x.t]}"></i>${x.t} ${Math.round((x.v / totalDirect) * 100)}%</span>`).join('')}</div>` : ''}
+    `;
+    $('#modeHint').textContent = r.mode === 'margin'
+      ? `Margin mode: ${num(r.overhead) + num(r.profit)}% of the final price is overhead + profit. Cost ÷ ${(1 - (num(r.overhead) + num(r.profit)) / 100).toFixed(2)} = price.`
+      : `Markup mode: overhead is added on cost, then profit on cost + overhead. Note: a 20% markup is only a 16.7% margin.`;
+  }
+
+  function renderScheduleAmounts(c) {
+    let total = 0;
+    $$('#schedule tr').forEach(tr => {
+      const m = state.schedule.find(x => x.id === tr.dataset.id);
+      if (!m) return;
+      total += num(m.pct);
+      tr.querySelector('[data-amt]').textContent = money0(Math.round(c.price * num(m.pct) / 100));
+    });
+    $('#scheduleErr').textContent = Math.abs(total - 100) > 0.001 ? `Milestones add up to ${total}%. They should total 100%.` : '';
+  }
+
+  function renderProposal(c) {
+    const p = state.project;
+    const groups = [];
+    for (const it of state.items) {
+      if (!it.desc && !it.div) continue;
+      const key = it.div || 'General';
+      let g = groups.find(x => x.key === key);
+      if (!g) groups.push(g = { key, rows: [] });
+      g.rows.push(it);
+    }
+    const qtyText = it => (it.unit && it.unit !== 'LS' && num(it.qty)) ? ` (${num(it.qty)} ${esc(it.unit)})` : '';
+    $('#proposal').innerHTML = `
+      <div class="p-head">
+        <div><h2>${esc(p.company) || '<span class="empty">Your company</span>'}</h2><div style="color:var(--muted)">Proposal &amp; contract price</div></div>
+        <div class="meta">${p.estimateNo ? `Proposal #${esc(p.estimateNo)}<br>` : ''}${esc(p.date)}</div>
+      </div>
+      <div class="p-sec">
+        <h3>Prepared for</h3>
+        <div><strong>${esc(p.client) || '<span class="empty">Client name</span>'}</strong></div>
+        <div>${esc(p.address)}</div>
+        <div style="margin-top:6px">Project: ${esc(p.projectName)}</div>
+      </div>
+      <div class="p-sec">
+        <h3>Scope of work</h3>
+        ${groups.length ? groups.map(g => `<div class="p-div">${esc(g.key)}</div><ul>${g.rows.map(it => `<li>${esc(it.desc)}${qtyText(it)}</li>`).join('')}</ul>`).join('') : '<p class="empty">No scope items yet.</p>'}
+        ${state.gc.length ? `<div class="p-div">General conditions</div><ul>${state.gc.map(g => `<li>${esc(g.desc)}</li>`).join('')}</ul>` : ''}
+      </div>
+      <div class="p-sec">
+        <h3>Contract price</h3>
+        <div class="p-price">${money0(Math.round(c.price))}</div>
+      </div>
+      <div class="p-sec">
+        <h3>Payment schedule</h3>
+        <table>${state.schedule.map(m => `<tr><td>${esc(m.label)}</td><td class="num">${num(m.pct)}%</td><td class="total">${money0(Math.round(c.price * num(m.pct) / 100))}</td></tr>`).join('')}</table>
+      </div>
+      ${p.notes ? `<div class="p-sec"><h3>Notes, allowances &amp; exclusions</h3><div class="p-notes">${esc(p.notes)}</div></div>` : ''}
+      <div class="sig"><div>Client signature / date</div><div>Contractor signature / date</div></div>
+    `;
+  }
+
+  function recalc() {
+    const c = calc(state);
+    renderSummary(c);
+    renderScheduleAmounts(c);
+    if ($('#proposalView').style.display === 'block') renderProposal(c);
+    save();
+    return c;
+  }
+
+  function renderAll() { fillForm(); renderItems(); renderGc(); renderSchedule(); recalc(); }
+
+  // ---------- events ----------
+  function bindRows(tbodySel, list, numericKeys, onRowChange) {
+    const tb = $(tbodySel);
+    const handler = e => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+      const k = e.target.dataset.k; if (!k) return;
+      const row = state[list].find(x => x.id === tr.dataset.id); if (!row) return;
+      row[k] = numericKeys.includes(k) ? (e.target.value === '' ? '' : num(e.target.value)) : e.target.value;
+      if (onRowChange) onRowChange(tr, row);
+      recalc();
+    };
+    tb.addEventListener('input', handler);
+    tb.addEventListener('change', handler);
+    tb.addEventListener('click', e => {
+      if (!e.target.classList.contains('del')) return;
+      const tr = e.target.closest('tr[data-id]');
+      state[list] = state[list].filter(x => x.id !== tr.dataset.id);
+      renderAll();
+    });
+  }
+
+  bindRows('#items', 'items', ['qty', 'unitCost'], (tr, row) => {
+    tr.querySelector('.total').textContent = money(num(row.qty) * num(row.unitCost));
+  });
+  bindRows('#gc', 'gc', ['amount']);
+  bindRows('#schedule', 'schedule', ['pct']);
+
+  $$('[data-p]').forEach(el => el.addEventListener('input', () => { state.project[el.dataset.p] = el.value; recalc(); }));
+  $$('[data-r]').forEach(el => el.addEventListener('input', () => { state.rates[el.dataset.r] = el.value === '' ? '' : num(el.value); recalc(); }));
+  $$('input[name=mode]').forEach(el => el.addEventListener('change', () => { state.rates.mode = el.value; recalc(); }));
+
+  $('#addItem').onclick = () => {
+    const last = state.items[state.items.length - 1];
+    state.items.push({ id:uid(), div: last ? last.div : '', desc:'', qty:1, unit:'LS', unitCost:0, type:'Labor' });
+    renderItems(); recalc();
+    const inputs = $$('#items tr:last-child input'); if (inputs[1]) inputs[1].focus();
+  };
+  $('#addGc').onclick = () => { state.gc.push({ id:uid(), desc:'', amount:0 }); renderGc(); recalc(); };
+  $('#addMilestone').onclick = () => { state.schedule.push({ id:uid(), label:'', pct:0 }); renderSchedule(); recalc(); };
+
+  $('#preset').onchange = e => {
+    const key = e.target.value; e.target.value = '';
+    if (!key) return;
+    if (!confirm('Start a new estimate? The current one will be replaced. Use "Save file" first if you want to keep it.')) return;
+    state = makeState(key, state.project.company);
+    renderAll();
+  };
+
+  $$('.tab').forEach(b => b.onclick = () => {
+    $$('.tab').forEach(x => x.classList.toggle('on', x === b));
+    const proposal = b.dataset.view === 'proposal';
+    $('#estimateView').style.display = proposal ? 'none' : '';
+    $('#proposalView').style.display = proposal ? 'block' : 'none';
+    if (proposal) renderProposal(calc(state));
+  });
+
+  $('#printBtn').onclick = () => { renderProposal(calc(state)); window.print(); };
+
+  $('#exportBtn').onclick = () => {
+    const slug = (state.project.client || state.project.projectName || 'estimate').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type:'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `estimate-${slug || 'untitled'}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $('#importBtn').onclick = () => $('#importFile').click();
+  $('#importFile').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const s = JSON.parse(reader.result);
+        if (!isValid(s)) throw new Error('bad');
+        state = s; renderAll();
+      } catch { alert('That file is not a GC Estimator estimate.'); }
+      e.target.value = '';
+    };
+    reader.readAsText(f);
+  };
+
+  // unit suggestions
+  const dl = document.createElement('datalist'); dl.id = 'units';
+  dl.innerHTML = UNITS.map(u => `<option value="${u}">`).join('');
+  document.body.appendChild(dl);
+
+  window.__gcEstimator = { calc, getState: () => state }; // exposed for testing
+  renderAll();
+})();
+</script>
+</body>
+</html>
